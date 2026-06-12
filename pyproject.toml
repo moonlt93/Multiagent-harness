@@ -1,0 +1,30 @@
+[project]
+name = "readme-eval-platform"
+version = "0.1.0"
+description = "Supervisor 패턴 + ReAct + HITL 멀티 에이전트 README 평가 플랫폼 (LangGraph + Claude RAG)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "anthropic>=0.49",
+    "langgraph>=0.2.50",
+    "sentence-transformers>=3.0",
+    "numpy>=1.26",
+    "httpx>=0.27",
+    "beautifulsoup4>=4.12",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+durable = ["langgraph-checkpoint-sqlite>=2.0", "aiosqlite>=0.20"]  # §6 영속 체크포인터(AsyncSqliteSaver)
+api = ["fastapi>=0.115", "uvicorn>=0.30"]  # HTTP 프레젠테이션 계층 (uvicorn src.presentation.api.app:app)
+test = ["pytest>=8.0"]
+
+[project.scripts]
+readme-eval = "src.presentation.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src"]

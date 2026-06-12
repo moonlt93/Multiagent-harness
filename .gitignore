@@ -1,0 +1,15 @@
+# secrets
+.env
+
+# python
+__pycache__/
+*.egg-info/
+.venv/
+
+# 플랫폼 산출물
+_workspace*/
+test/_workspace*/
+
+# claude code 로컬 설정/체크포인트
+.claude/settings.local.json
+.readme_eval_checkpoints.sqlite
