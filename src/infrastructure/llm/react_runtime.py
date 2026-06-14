@@ -56,6 +56,25 @@ _KB_SEARCH_TOOL = {
 }
 
 
+def _schema_violations(result, schema: dict) -> list[str]:
+    """submit_result 출력을 스키마와 대조 (경량 — 외부 검증기 없이 1단계 깊이).
+
+    잡는 것: ① 결과가 객체가 아님 ② 최상위 required 키 누락
+    ③ 배열-객체 필드(items 등)의 원소가 dict가 아님(예: 문자열 배열로 잘못 채움).
+    항목 내부의 누락 키는 거부하지 않는다 — 소비 노드가 .get 기본값으로 흡수하므로,
+    형태(shape) 오류만 차단해 정상 출력의 과한 거부를 막는다.
+    """
+    if not isinstance(result, dict):
+        return ["결과가 객체가 아님"]
+    problems = [f"필수 키 누락: {k}" for k in schema.get("required", []) if k not in result]
+    for key, prop in schema.get("properties", {}).items():
+        if (key in result and prop.get("type") == "array"
+                and prop.get("items", {}).get("type") == "object"):
+            if any(not isinstance(it, dict) for it in (result.get(key) or [])):
+                problems.append(f"{key} 원소가 객체가 아님")
+    return problems
+
+
 async def run_react(
     *,
     agent: str,
@@ -95,6 +114,15 @@ async def run_react(
     def _finish(result):
         trace.append({"agent": agent, "step": usage["calls"], "action": "usage",
                       "thought": "", "observation": dict(usage)})
+        # §11 계약 검증: submit_result는 모델이 채운 input을 그대로 통과시키므로,
+        # 워커가 스키마를 어긴 채 제출하면 거부하고 None을 돌려준다 (호출 노드의
+        # `result is None` 폴백이 발동 — KeyError/AttributeError 대신 안전한 기본값).
+        problems = _schema_violations(result, result_schema)
+        if problems:
+            trace.append({"agent": agent, "step": usage["calls"], "action": "warning",
+                          "thought": "",
+                          "observation": f"submit_result 계약 위반 {problems} — 폴백 적용"})
+            return None, trace
         return result, trace
 
     for step in range(1, max_steps + 1):

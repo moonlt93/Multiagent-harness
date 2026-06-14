@@ -56,24 +56,55 @@ def run(readme_path: str, workspace: str = "_workspace") -> str:
     return asyncio.run(_arun(readme_path, workspace))
 
 
+# 토스 라이팅 가이드의 4가지 문서 유형 — 한글 입력을 내부 영문 코드로 매핑한다.
+# 사람은 한글로 고르고(학습/문제해결/참조/설명), doc_type.toss_category에는 영문이 저장된다.
+_TOSS_KO_TO_EN = {
+    "학습": "tutorial",
+    "문제해결": "how-to",
+    "참조": "reference",
+    "설명": "explanation",
+}
+
+
 def _ask_human(request: HitlRequest) -> HitlAnswer:
     """HITL 게이트 콘솔 처리 (HitlRequest/HitlAnswer 계약 기반)."""
     print("\n" + "=" * 60)
     print(f"🔶 HITL 게이트: {request.gate}")
     print(request.question)
     if request.gate == "doctype":
-        print(f"제안된 유형: {request.proposed}")
-        ans = input("승인하려면 Enter, 정정하려면 유형명 입력: ").strip()
-        if ans:
-            proposed = dict(request.proposed or {})
-            proposed["primary_type"] = ans
-            return HitlAnswer(doc_type=proposed, result=f"정정→{ans}")
-        return HitlAnswer(result="승인")
+        return _ask_doctype(request)
     if request.gate == "conflict":
         print(f"충돌: {request.conflicts}")
         ans = input("채택 (evaluator/advisor) [evaluator]: ").strip() or "evaluator"
+        if ans not in ("evaluator", "advisor"):
+            print(f"  ⚠ '{ans}'은(는) 유효하지 않음 — evaluator로 처리합니다.")
+            ans = "evaluator"
         return HitlAnswer(adopt=ans)  # type: ignore[arg-type]
     return HitlAnswer()
+
+
+def _ask_doctype(request: HitlRequest) -> HitlAnswer:
+    """토스 4유형 정정 게이트.
+
+    자유 입력을 그대로 받지 않고 enum으로 강제한다. 빈 입력(Enter)은 제안 승인(기본값),
+    한글 토스 유형이면 toss_category를 정정, 그 외에는 재시도(1회), 또 실패하면
+    제안을 그대로 승인하고 진행한다 — 잘못된 값이 doc_type에 새는 것을 막는다.
+    """
+    proposed = dict(request.proposed or {})
+    options = " / ".join(_TOSS_KO_TO_EN)  # "학습 / 문제해결 / 참조 / 설명"
+    print(f"제안된 유형: primary={proposed.get('primary_type')} "
+          f"/ 토스={proposed.get('toss_category')}")
+    for _ in range(2):  # 최초 1회 + 재시도 1회
+        ans = input(f"승인하려면 Enter, 정정하려면 토스 유형({options}) 입력: ").strip()
+        if not ans:
+            return HitlAnswer(result="승인")  # 기본값 = 제안 유지
+        if ans in _TOSS_KO_TO_EN:
+            proposed["toss_category"] = [_TOSS_KO_TO_EN[ans]]
+            return HitlAnswer(doc_type=proposed, result=f"정정→{ans}")
+        print(f"  ⚠ '{ans}'은(는) 유효한 토스 유형이 아닙니다 "
+              f"({options} 중 하나, 또는 Enter로 승인).")
+    print("  ⚠ 정정 입력이 반복 실패 — 제안된 유형을 그대로 승인하고 진행합니다.")
+    return HitlAnswer(result="승인(폴백)")
 
 
 def main() -> int:

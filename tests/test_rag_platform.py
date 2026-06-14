@@ -265,6 +265,42 @@ def test_service_records_run_lifecycle_and_tool_events():
         assert tool.payload["chunk_ids"] == ["c9"] and tool.payload["agent"] == "structure-agent"
 
 
+# --- 계약 가드: 워커 출력 형태 위반 거부 (KeyError/AttributeError 회귀) ---
+
+def test_schema_violation_rejects_malformed_output():
+    from src.graph.prompts import DOCTYPE_SCHEMA, EVAL_SCHEMA
+    from src.infrastructure.llm.react_runtime import _schema_violations
+
+    assert _schema_violations({"items": ["문자열만"]}, EVAL_SCHEMA)      # 객체 아닌 원소
+    assert _schema_violations({}, EVAL_SCHEMA)                          # 필수 키 누락
+    assert _schema_violations("nope", EVAL_SCHEMA)                      # 객체 아님
+    assert _schema_violations({"primary_type": "app"}, DOCTYPE_SCHEMA)  # 키 누락
+    assert not _schema_violations(
+        {"items": [{"label": "x", "score": 3, "rationale": "", "citation": ""}]}, EVAL_SCHEMA)
+    assert not _schema_violations({"items": []}, EVAL_SCHEMA)           # 빈 배열은 통과
+
+
+def test_advisor_survives_malformed_domain_items():
+    """도메인 평가 items가 문자열 배열로 오염돼도 advisor가 크래시하지 않는다(실사용 회귀)."""
+    import src.graph.nodes.advisor as adv
+
+    async def _no_llm(*a, **k):
+        return None, []   # 오프라인/계약 거부 → 노드 폴백 경로
+
+    orig = adv.run_react
+    adv.run_react = _no_llm
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            out = asyncio.run(adv.advisor_agent({
+                "kb_dir": td, "readme_text": "# x",
+                "domain_evals": [{"domain": "structure",
+                                  "items": ["정보구조 미흡", "개요 없음"]}],  # 형태 오류
+            }))
+        assert "improvements" in out and isinstance(out["improvements"]["items"], list)
+    finally:
+        adv.run_react = orig
+
+
 # --- 미니 테스트 러너 (pytest 없이도 동작) ---
 
 def _run_all():
@@ -278,6 +314,8 @@ def _run_all():
         test_synthesize_renders_warnings_and_kb_version,
         test_run_repository_persists_across_instances,
         test_service_records_run_lifecycle_and_tool_events,
+        test_schema_violation_rejects_malformed_output,
+        test_advisor_survives_malformed_domain_items,
     ]
     passed = 0
     for t in tests:

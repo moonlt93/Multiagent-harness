@@ -14,7 +14,8 @@ async def advisor_agent(state: ReadmeState) -> dict:
     retriever = Retriever(Path(state["kb_dir"]))
     weaknesses = [
         it for ev in state.get("domain_evals", [])
-        for it in ev.get("items", []) if it.get("score", 5) <= 3
+        for it in ev.get("items", [])
+        if isinstance(it, dict) and it.get("score", 5) <= 3
     ]
     result, trace = await run_react(
         agent="advisor-agent",
@@ -28,15 +29,16 @@ async def advisor_agent(state: ReadmeState) -> dict:
     )
     if result is None:
         result = {"items": [
-            {"label": w["label"], "priority": "중간", "before": "(원문)",
-             "after": "(폴백 개선안)", "principle": w["label"],
+            {"label": w.get("label", "(미상)"), "priority": "중간", "before": "(원문)",
+             "after": "(폴백 개선안)", "principle": w.get("label", "(미상)"),
              "conflict_with_evaluator": False}
             for w in weaknesses
         ]}
     conflicts = [
-        {"item": it["label"], "advisor_view": "대폭 개선 필요",
+        {"item": it.get("label", "?"), "advisor_view": "대폭 개선 필요",
          "evidence": it.get("principle", "")}
-        for it in result["items"] if it.get("conflict_with_evaluator")
+        for it in result.get("items", [])
+        if isinstance(it, dict) and it.get("conflict_with_evaluator")
     ]
     out: dict = {"improvements": result, "react_trace": trace,
                  "warnings": [t["observation"] for t in trace if t.get("action") == "warning"]}
